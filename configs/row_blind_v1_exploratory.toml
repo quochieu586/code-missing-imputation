@@ -1,0 +1,54 @@
+# Exploratory benchmark (mask seeds 0, 1, 2; neural seed fixed at 0).
+# Branches: A = main, B1 = row_blind_v1_50 (cap 50, U=950), B2 = row_blind_v1_400 (cap_star=400, U=7600), C = tsagris.
+# n_entities = 150 -> ceil(150 / 8) = 19 updates/epoch.
+
+[main]
+channels = 32
+heads = 4
+outer_iters = 5
+epochs_per_iter = 10
+batch_size = 8
+learning_rate = 1e-3
+tol = 1e-4
+train_mask_rate = 0.1
+seed = 0
+device = "cpu"
+metadata = true
+metadata_location = false
+
+[row_blind_v1_50]
+model = "row_blind_v1"
+channels = 32
+heads = 4
+max_epochs = 50
+max_updates = 950
+batch_size = 8
+learning_rate = 1e-3
+obs_tol = 1e-4
+missing_tol = 1e-4
+seed = 0
+device = "cpu"
+metadata = true
+metadata_location = false
+
+[row_blind_v1_400]
+model = "row_blind_v1"
+channels = 32
+heads = 4
+max_epochs = 400
+max_updates = 7600
+batch_size = 8
+learning_rate = 1e-3
+obs_tol = 1e-4
+missing_tol = 1e-4
+seed = 0
+device = "cpu"
+metadata = true
+metadata_location = false
+
+[tsagris]
+k = 3
+alpha = 1.0
+tune = false
+zero_anchor = "global"
+zero_missing_mass = "uniform"

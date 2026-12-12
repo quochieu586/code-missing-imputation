@@ -34,7 +34,17 @@ from .evaluation.metrics import prediction_rows, write_predictions
 from .baselines.hron import HronKNN
 from .baselines.tsagris import TsagrisKNN
 from .baselines.micoda import MICoDaCovid
-from .main_model import MainModel, initial_arrays, initial_from_arrays
+from .main_model import (
+    MainModel,
+    RowBlindV1Model,
+    ROW_BLIND_V1_CONFIG_VERSION,
+    ROW_BLIND_V1_HISTORY_COLUMNS,
+    ROW_BLIND_V1_METHOD,
+    initial_arrays,
+    initial_from_arrays,
+    row_blind_initial_arrays,
+    row_blind_initial_from_arrays,
+)
 from .baselines.zero_fill import ZeroFill
 from .baselines.mean_fill import MeanFill
 from .baselines.marginal_sampler import MarginalSampler
@@ -48,7 +58,16 @@ MICODA_INFO_KEYS = ('status', 'delta', 'reference', 'iterations', 'converged',
 MODELS = {'hron': HronKNN, 'micoda': MICoDaCovid, 'tsagris': TsagrisKNN, 'main': MainModel,
           'zero_fill': ZeroFill, 'mean_fill': MeanFill, 'marginal_sampler': MarginalSampler,
           'same_day_mean': SameDayMean}
-SPACE = {'micoda': '18_with_other', 'hron': '18_with_other', 'tsagris': '18_with_other', 'main': '18_with_other'}
+EXPERIMENTAL_MODELS = {'row_blind_v1': RowBlindV1Model}
+SPACE = {'micoda': '18_with_other', 'hron': '18_with_other', 'tsagris': '18_with_other',
+         'main': '18_with_other', 'row_blind_v1': '18_with_other'}
+STAGE_NEURAL_MODELS = ('main', 'row_blind_v1')
+MAIN_HISTORY_COLUMNS = ('iteration', 'loss', 'max_change_proportion', 'converged', 'seconds')
+
+
+def registered_models():
+    """All runner-dispatchable models, keeping MODELS unchanged for baseline tests."""
+    return {**MODELS, **EXPERIMENTAL_MODELS}
 
 
 def run_model(data, model, hidden, residual_rule=None):
@@ -58,7 +77,7 @@ def run_model(data, model, hidden, residual_rule=None):
     composition with data.apply_residual_rule instead of the model's own rule. None keeps
     every model's current path unchanged.
     """
-    if isinstance(model, MainModel):
+    if isinstance(model, (MainModel, RowBlindV1Model)):
         completed = model.impute(data, hidden)
         check_completed(data, completed, hidden)
         return completed, 'completed', model.info_
@@ -177,14 +196,15 @@ def check_rule(name, params):
 
 def build(name, params):
     """A fresh model of table [name]: the class of model_kind, with its constructor parameters."""
-    return MODELS[model_kind(name, params)](**constructor_params(name, params))
+    return registered_models()[model_kind(name, params)](**constructor_params(name, params))
 
 
 def resolve_models(models):
     """{table: {'model', 'class', 'params' (as written), 'effective_params' (with constructor defaults)}}."""
+    registry = registered_models()
     out = {}
     for name, params in models.items():
-        cls = MODELS[model_kind(name, params)]
+        cls = registry[model_kind(name, params)]
         given = constructor_params(name, params)
         defaults = {p.name: p.default for p in inspect.signature(cls).parameters.values()
                     if p.default is not inspect.Parameter.empty}
@@ -203,11 +223,12 @@ def read_models(path, only=None, construct=True):
     keep that key (build() drops it).
     construct=False (stage evaluate, a replay) selects the same tables without building a model.
     """
+    registry = registered_models()
     with Path(path).open('rb') as stream:
         config = tomllib.load(stream)
-    unnamed = [name for name, params in config.items() if name not in MODELS and 'model' not in params]
+    unnamed = [name for name, params in config.items() if name not in registry and 'model' not in params]
     if not config or unnamed:
-        raise ValueError(f'{path}: declare one or more of {sorted(MODELS)} (or a table with '
+        raise ValueError(f'{path}: declare one or more of {sorted(registry)} (or a table with '
                          f'model = "<one of them>"), got {sorted(config)}')
     selected = {}
     for name, params in config.items():
@@ -215,8 +236,8 @@ def read_models(path, only=None, construct=True):
         enabled = params.pop('enabled', True)
         if not isinstance(enabled, bool):
             raise ValueError(f'{path}: [{name}] enabled must be true or false')
-        if model_kind(name, params) not in MODELS:
-            raise ValueError(f'{path}: [{name}] model = {params["model"]!r} is not one of {sorted(MODELS)}')
+        if model_kind(name, params) not in registry:
+            raise ValueError(f'{path}: [{name}] model = {params["model"]!r} is not one of {sorted(registry)}')
         try:
             check_rule(name, params)
             if construct:
@@ -301,12 +322,15 @@ def save_prediction(output, case, name, values, artifacts):
     artifacts['predictions'][f'{case}/{name}'] = relative
 
 
-def save_history(output, case, info, artifacts):
-    relative = f'main/{case}/history.csv'
+def save_history(output, case, info, artifacts, *, name='main'):
+    relative = f'{name}/{case}/history.csv'
     path = output / relative
     path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = (list(ROW_BLIND_V1_HISTORY_COLUMNS)
+                  if (info or {}).get('method') == ROW_BLIND_V1_METHOD
+                  else list(MAIN_HISTORY_COLUMNS))
     with path.open('x', encoding='utf-8', newline='') as stream:
-        writer = csv.DictWriter(stream, fieldnames=['iteration', 'loss', 'max_change_proportion', 'converged', 'seconds'])
+        writer = csv.DictWriter(stream, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows((info or {}).get('history', []))
     artifacts['files'][relative] = sha256(path)
@@ -358,8 +382,9 @@ def validate_run_metadata(config, summary):
             if not isinstance(config[key], str) or not config[key]:
                 raise ValueError(f'invalid {key}')
         models = config['models']
+        registry = registered_models()
         if not isinstance(models, dict) or not models or any(
-                not isinstance(p, dict) or model_kind(n, p) not in MODELS for n, p in models.items()):
+                not isinstance(p, dict) or model_kind(n, p) not in registry for n, p in models.items()):
             raise ValueError('invalid models')
         if config['pass'] == 'native':
             if config['mask'] != 'none' or config['seeds'] is not None or config['mask_rate'] is not None:
@@ -399,7 +424,9 @@ def validate_run_metadata(config, summary):
                         raise ValueError('error diagnostic requires string code and message')
                     if 'history' in info:
                         history = info['history']
-                        columns = {'iteration', 'loss', 'max_change_proportion', 'converged', 'seconds'}
+                        columns = (set(ROW_BLIND_V1_HISTORY_COLUMNS)
+                                   if info.get('method') == ROW_BLIND_V1_METHOD
+                                   else set(MAIN_HISTORY_COLUMNS))
                         if not isinstance(history, list) or any(
                                 not isinstance(row, dict) or set(row) - columns for row in history):
                             raise ValueError('invalid history rows')
@@ -416,12 +443,13 @@ def scheduled_cases(config, data):
             yield f'{config["mask"]}_seed{seed}', seed, hidden, stats
 
 
-def save_initial(output, case, initial, artifacts):
-    relative = f'main/{case}/initial.npz'
+def save_initial(output, case, initial, artifacts, *, name='main', kind='main'):
+    relative = f'{name}/{case}/initial.npz'
     path = output / relative
     path.parent.mkdir(parents=True, exist_ok=True)
+    payload = row_blind_initial_arrays(initial) if kind == 'row_blind_v1' else initial_arrays(initial)
     with path.open('xb') as stream:
-        np.savez_compressed(stream, **initial_arrays(initial))
+        np.savez_compressed(stream, **payload)
     artifacts['files'][relative] = sha256(path)
     artifacts['initials'][case] = relative
 
@@ -505,8 +533,9 @@ def main(argv=None):
     data = load_csv(args.data, args.schema)
     # replay (evaluate) must not construct a model; --only / enabled select the same tables
     models = read_models(args.models, args.only, construct=args.stage != 'evaluate')
-    if args.stage in ('init', 'refine') and set(models) != {'main'}:
-        raise ValueError('init/refine stage requires main-only model configuration')
+    if args.stage in ('init', 'refine') and (
+            len(models) != 1 or model_kind(next(iter(models)), next(iter(models.values()))) not in STAGE_NEURAL_MODELS):
+        raise ValueError('init/refine stage requires a single main or row_blind_v1 model configuration')
     initial_states, replay = {}, {}
     if source is not None:
         for case, seed, hidden, _ in scheduled_cases(previous, data):
@@ -540,7 +569,9 @@ def main(argv=None):
                             check_completed(data, np.where(np.isnan(values), 0., values), hidden)
                     replay[f'{case}/{name}'] = (result, values)
                 continue
-            result = case_results['main']
+            stage_name = next(iter(models))
+            stage_kind = model_kind(stage_name, models[stage_name])
+            result = case_results[stage_name]
             if result['status'] != 'initialized':
                 raise ValueError('refine source case was not successfully initialized')
             try:
@@ -549,7 +580,9 @@ def main(argv=None):
                     if len(saved.files) != len(set(saved.files)):
                         raise ValueError('duplicate initial artifact arrays')
                     arrays = {key: saved[key] for key in saved.files}
-                initial_states[case] = initial_from_arrays(data, hidden, arrays, MainModel(**models['main']))
+                stage_model = build(stage_name, models[stage_name])
+                loader = row_blind_initial_from_arrays if stage_kind == 'row_blind_v1' else initial_from_arrays
+                initial_states[case] = loader(data, hidden, arrays, stage_model)
             except (KeyError, TypeError, OSError) as exc:
                 raise ValueError(f'invalid initial artifact: {exc}') from exc
     output = args.output
@@ -591,8 +624,12 @@ def main(argv=None):
             return values, status, info
         if args.stage == 'init':
             initial = model.prepare(data, hidden)
-            save_initial(output, case, initial, artifacts)
-            return None, 'initialized', {'trained': False, 'iterations': 0, 'termination_reason': 'initialized'}
+            kind = model_kind(name, models[name])
+            save_initial(output, case, initial, artifacts, name=name, kind=kind)
+            init_info = {'trained': False, 'iterations': 0, 'termination_reason': 'initialized'}
+            if kind == 'row_blind_v1':
+                init_info.update(method=ROW_BLIND_V1_METHOD, config_version=ROW_BLIND_V1_CONFIG_VERSION)
+            return None, 'initialized', init_info
         if args.stage == 'refine':
             completed = model.impute(data, hidden, initial=initial_states[case])
             check_completed(data, completed, hidden)
@@ -619,8 +656,8 @@ def main(argv=None):
                 write_completed_csv(output / f'{name}{suffix}.csv', data, completed,
                                     allow_partial=status == 'partial')
                 save_prediction(output, 'native', name, completed, artifacts)
-                if name == 'main':
-                    save_history(output, 'native', info, artifacts)
+                if model_kind(name, params) in STAGE_NEURAL_MODELS:
+                    save_history(output, 'native', info, artifacts, name=name)
             if status == 'initialized':
                 result = {'status': 'initialized', 'space': space(name, model), 'seconds': seconds, 'info': info}
             elif status == 'completed':
@@ -662,8 +699,8 @@ def main(argv=None):
                 if status in ('completed', 'partial') and completed is not None:
                     case = f'{args.mask}_seed{seed}'
                     save_prediction(output, case, name, completed, artifacts)
-                    if name == 'main':
-                        save_history(output, case, info, artifacts)
+                    if model_kind(name, params) in STAGE_NEURAL_MODELS:
+                        save_history(output, case, info, artifacts, name=name)
                 if status == 'initialized':
                     result = {'status': 'initialized', 'space': space(name, model), 'seconds': seconds, 'info': info}
                 elif status != 'completed':

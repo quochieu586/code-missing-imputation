@@ -1,0 +1,128 @@
+# Clean v1.1 fast test after knob isolation (wd=0.0, clip=1.0, comp_other=true, eval_every=10)
+# Mask: whole_feature, seed=0, rate=0.05 (EXPLORATORY ONLY - seed 0 already used)
+
+[v1_clean_50_s0]
+model = "row_blind_v1"
+init_k = 3
+channels = 32
+heads = 4
+max_epochs = 50
+max_updates = 950
+batch_size = 8
+learning_rate = 1e-3
+obs_tol = 1e-4
+missing_tol = 1e-4
+metadata = true
+metadata_location = false
+supervise_complete_other = true
+lr_schedule = "constant"
+weight_decay = 0.0
+grad_clip = 1.0
+eval_every = 10
+seed = 0
+device = "cpu"
+
+[v1_clean_50_s1]
+model = "row_blind_v1"
+init_k = 3
+channels = 32
+heads = 4
+max_epochs = 50
+max_updates = 950
+batch_size = 8
+learning_rate = 1e-3
+obs_tol = 1e-4
+missing_tol = 1e-4
+metadata = true
+metadata_location = false
+supervise_complete_other = true
+lr_schedule = "constant"
+weight_decay = 0.0
+grad_clip = 1.0
+eval_every = 10
+seed = 1
+device = "cpu"
+
+[v1_clean_50_s2]
+model = "row_blind_v1"
+init_k = 3
+channels = 32
+heads = 4
+max_epochs = 50
+max_updates = 950
+batch_size = 8
+learning_rate = 1e-3
+obs_tol = 1e-4
+missing_tol = 1e-4
+metadata = true
+metadata_location = false
+supervise_complete_other = true
+lr_schedule = "constant"
+weight_decay = 0.0
+grad_clip = 1.0
+eval_every = 10
+seed = 2
+device = "cpu"
+
+[v1_clean_150cos_s0]
+model = "row_blind_v1"
+init_k = 3
+channels = 32
+heads = 4
+max_epochs = 150
+max_updates = 2850
+batch_size = 8
+learning_rate = 1e-3
+obs_tol = 1e-4
+missing_tol = 1e-4
+metadata = true
+metadata_location = false
+supervise_complete_other = true
+lr_schedule = "cosine"
+weight_decay = 0.0
+grad_clip = 1.0
+eval_every = 10
+seed = 0
+device = "cpu"
+
+[v1_clean_150cos_s1]
+model = "row_blind_v1"
+init_k = 3
+channels = 32
+heads = 4
+max_epochs = 150
+max_updates = 2850
+batch_size = 8
+learning_rate = 1e-3
+obs_tol = 1e-4
+missing_tol = 1e-4
+metadata = true
+metadata_location = false
+supervise_complete_other = true
+lr_schedule = "cosine"
+weight_decay = 0.0
+grad_clip = 1.0
+eval_every = 10
+seed = 1
+device = "cpu"
+
+[v1_clean_150cos_s2]
+model = "row_blind_v1"
+init_k = 3
+channels = 32
+heads = 4
+max_epochs = 150
+max_updates = 2850
+batch_size = 8
+learning_rate = 1e-3
+obs_tol = 1e-4
+missing_tol = 1e-4
+metadata = true
+metadata_location = false
+supervise_complete_other = true
+lr_schedule = "cosine"
+weight_decay = 0.0
+grad_clip = 1.0
+eval_every = 10
+seed = 2
+device = "cpu"
